@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lotofácil - Motor Estatístico Heurístico</title>
+    <style>
+        :root {
+            --bg-color: #121212;
+            --container-bg: #1e1e1e;
+            --text-color: #e0e0e0;
+            --primary: #9b59b6;
+            --secondary: #8e44ad;
+            --border: #333;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+        .container {
+            background-color: var(--container-bg);
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            max-width: 800px;
+            width: 100%;
+        }
+        h1, h2 { color: var(--primary); }
+        textarea {
+            width: 100%;
+            height: 150px;
+            background-color: #2a2a2a;
+            color: #fff;
+            border: 1px solid var(--border);
+            border-radius: 5px;
+            padding: 10px;
+            font-family: monospace;
+            box-sizing: border-box;
+            resize: vertical;
+        }
+        button {
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            font-size: 16px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 15px;
+            width: 100%;
+            transition: background-color 0.3s;
+        }
+        button:hover { background-color: var(--secondary); }
+        .result-box {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #2a2a2a;
+            border-left: 4px solid var(--primary);
+            border-radius: 4px;
+        }
+        .combo-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            padding: 8px;
+            background: #1a1a1a;
+            border-radius: 4px;
+        }
+        .numbers span {
+            display: inline-block;
+            width: 28px;
+            height: 28px;
+            line-height: 28px;
+            text-align: center;
+            background-color: var(--primary);
+            border-radius: 50%;
+            margin-right: 5px;
+            font-weight: bold;
+            font-size: 14px;
+        }
+        .score { font-size: 12px; color: #aaa; }
+        #status { margin-top: 10px; font-style: italic; color: #888; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Análise Estatística - Lotofácil</h1>
+    <p>Cole o histórico de sorteios abaixo. O algoritmo usará os dados para calcular a intersecção com o último sorteio, filtrar pelas distribuições Normais e Binomiais, e ranquear as 10 melhores opções.</p>
+    
+    <textarea id="historyInput" placeholder="Ex: Concurso: 3768 | Data: 21/08/2026 | Números: 02 04 05 06 08 09 12 14 15 17 20 21 22 23 25"></textarea>
+    
+    <button onclick="iniciarProcessamento()">Gerar Combinações</button>
+    <div id="status"></div>
+    <div id="results"></div>
+</div>
+
+<script>
+    // Conjuntos Matemáticos Fixos
+    const PRIMOS = [2, 3, 5, 7, 11, 13, 17, 19, 23];
+    const FIBONACCI = [1, 2, 3, 5, 8, 13, 21];
+    const IMPARES = [1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25];
+
+    function iniciarProcessamento() {
+        const input = document.getElementById('historyInput').value;
+        const status = document.getElementById('status');
+        const results = document.getElementById('results');
+        
+        status.innerText = "Processando matriz histórica...";
+        results.innerHTML = "";
+
+        // 1. Parser (Extração)
+        const regex = /Números:\s*([\d\s]+)/g;
+        let match;
+        const historico = [];
+        
+        while ((match = regex.exec(input)) !== null) {
+            const numeros = match[1].trim().split(/\s+/).map(n => parseInt(n, 10)).sort((a,b) => a-b);
+            if (numeros.length === 15) {
+                historico.push(numeros);
+            }
+        }
+
+        if (historico.length === 0) {
+            status.innerText = "Nenhum histórico válido encontrado. Verifique a formatação.";
+            return;
+        }
+
+        // 2. Módulo Estatístico
+        const ultimoConcurso = historico[historico.length - 1];
+        const stats = calcularEstatisticas(historico);
+        
+        status.innerText = `Histórico de ${historico.length} concursos analisado. Gerando combinações heurísticas...`;
+
+        // Delay para permitir que a UI atualize antes do processamento pesado
+        setTimeout(() => {
+            const melhoresCombinacoes = gerarEFiltrar(ultimoConcurso, stats);
+            exibirResultados(melhoresCombinacoes);
+            status.innerText = "Processamento concluído com sucesso.";
+        }, 100);
+    }
+
+    function calcularEstatisticas(historico) {
+        const frequencia = Array(26).fill(0);
+        const atraso = Array(26).fill(0);
+        
+        historico.forEach((sorteio, index) => {
+            for (let i = 1; i <= 25; i++) {
+                if (sorteio.includes(i)) {
+                    frequencia[i]++;
+                    atraso[i] = historico.length - 1 - index; // Atualiza o último visto
+                }
+            }
+        });
+        return { frequencia, atraso };
+    }
+
+    function gerarEFiltrar(ultimoConcurso, stats) {
+        const combinacoesValidas = [];
+        let tentativas = 0;
+        const maxTentativas = 100000; 
+        const maxResultadosPool = 300; // Gera 300 válidas para depois ranquear as top 10
+
+        while (combinacoesValidas.length < maxResultadosPool && tentativas < maxTentativas) {
+            tentativas++;
+            const combo = gerarCombinacaoAleatoria();
+            
+            if (passaFiltros(combo, ultimoConcurso)) {
+                const score = calcularScore(combo, stats);
+                combinacoesValidas.push({ numeros: combo, score: score });
+            }
+        }
+
+        // Ordena pelo maior score e pega as 10 melhores
+        combinacoesValidas.sort((a, b) => b.score - a.score);
+        return combinacoesValidas.slice(0, 10);
+    }
+
+    function gerarCombinacaoAleatoria() {
+        const dezenas = [];
+        while (dezenas.length < 15) {
+            const num = Math.floor(Math.random() * 25) + 1;
+            if (!dezenas.includes(num)) dezenas.push(num);
+        }
+        return dezenas.sort((a, b) => a - b);
+    }
+
+    function passaFiltros(combo, ultimoConcurso) {
+        // Filtro de Soma (Curva de Gauss)
+        const soma = combo.reduce((a, b) => a + b, 0);
+        if (soma < 180 || soma > 210) return false;
+
+        // Filtro de Intersecção (Condicional)
+        const repetidas = combo.filter(n => ultimoConcurso.includes(n)).length;
+        if (repetidas < 8 || repetidas > 10) return false;
+
+        // Filtro de Paridade (Binomial)
+        const imparesCount = combo.filter(n => IMPARES.includes(n)).length;
+        if (imparesCount !== 7 && imparesCount !== 8) return false;
+
+        // Filtro de Primos
+        const primosCount = combo.filter(n => PRIMOS.includes(n)).length;
+        if (primosCount < 4 || primosCount > 6) return false;
+
+        // Filtro de Fibonacci
+        const fiboCount = combo.filter(n => FIBONACCI.includes(n)).length;
+        if (fiboCount < 3 || fiboCount > 5) return false;
+
+        return true;
+    }
+
+    function calcularScore(combo, stats) {
+        let pontuacao = 0;
+        combo.forEach(num => {
+            // Peso equilibrado: Frequência alta é bom (tendência), Atraso alto também é bom (regressão à média)
+            pontuacao += (stats.frequencia[num] * 0.4) + (stats.atraso[num] * 0.6);
+        });
+        return parseFloat(pontuacao.toFixed(2));
+    }
+
+    function exibirResultados(lista) {
+        const resultsDiv = document.getElementById('results');
+        resultsDiv.innerHTML = "<h2>Top 10 Combinações Otimizadas</h2>";
+        
+        lista.forEach((item, index) => {
+            const div = document.createElement('div');
+            div.className = 'combo-row';
+            
+            const numHTML = item.numeros.map(n => `<span>${n.toString().padStart(2, '0')}</span>`).join('');
+            
+            div.innerHTML = `
+                <div class="numbers">${(index + 1).toString().padStart(2, '0')} - ${numHTML}</div>
+                <div class="score">Score: ${item.score}</div>
+            `;
+            resultsDiv.appendChild(div);
+        });
+    }
+</script>
+</body>
+</html>
